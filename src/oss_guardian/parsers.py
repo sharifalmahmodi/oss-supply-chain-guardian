@@ -107,13 +107,37 @@ def parse_pipfile_lock(text: str, source: str) -> list[Package]:
 
 
 def _parse_toml_packages(text: str, source: str) -> list[dict]:
-    if tomllib is None:
-        raise ParseError(f"{source}: TOML lockfiles need Python 3.11+ (tomllib)")
-    try:
-        data = tomllib.loads(text)
-    except Exception as exc:  # tomllib.TOMLDecodeError
-        raise ParseError(f"{source}: invalid TOML ({exc})") from exc
-    return data.get("package") or []
+    if tomllib is not None:
+        try:
+            data = tomllib.loads(text)
+        except Exception as exc:  # tomllib.TOMLDecodeError
+            raise ParseError(f"{source}: invalid TOML ({exc})") from exc
+        return data.get("package") or []
+
+    # Python 3.10 has no tomllib. Poetry and Cargo lockfiles expose the
+    # fields this tool needs as simple strings in [[package]] tables, so
+    # parse that narrow, well-defined subset without adding a dependency.
+    packages: list[dict] = []
+    current: dict | None = None
+    field_re = re.compile(
+        r'^(name|version|checksum)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\')\s*(?:#.*)?$'
+    )
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line == "[[package]]":
+            current = {}
+            packages.append(current)
+            continue
+        if line.startswith("["):
+            current = None
+            continue
+        if current is None:
+            continue
+        match = field_re.match(line)
+        if match:
+            value = match.group(2) if match.group(2) is not None else match.group(3)
+            current[match.group(1)] = value
+    return packages
 
 
 def parse_poetry_lock(text: str, source: str) -> list[Package]:
