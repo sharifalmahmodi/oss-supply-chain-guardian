@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oss-supply-chain-guardian"
+version = "1.0.0"
+description = "Audit open-source dependencies against OSV.dev: inventory, SBOM, explainable risk scores, SARIF/HTML reports and a CI policy gate."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Sharif Ahmed Mohammed Musaed AL-MAHMODI" }]
+keywords = ["supply-chain", "osv", "sbom", "sarif", "vulnerability", "dependencies", "security"]
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+
+[project.scripts]
+oss-guardian = "oss_guardian.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/sharifalmahmodi/oss-supply-chain-guardian"
+
+[tool.setuptools.packages.find]
+where = ["src"]

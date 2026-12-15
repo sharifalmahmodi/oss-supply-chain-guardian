@@ -1,0 +1,40 @@
+name: "OSS Supply Chain Guardian"
+description: "Audit dependencies against OSV.dev, publish SARIF/HTML/SBOM reports, and gate the build with a policy file."
+author: "Sharif Ahmed Mohammed Musaed AL-MAHMODI"
+inputs:
+  path:
+    description: "Project directory or manifest file to scan"
+    default: "."
+  policy:
+    description: "Path to a JSON policy file (optional)"
+    default: ""
+  fail-on:
+    description: "Fail on advisories at or above this severity: low|medium|high|critical|never"
+    default: "high"
+  licenses:
+    description: "Enrich missing licenses from PyPI/npm registries (true/false)"
+    default: "false"
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Run OSS Supply Chain Guardian
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_POLICY: ${{ inputs.policy }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_LICENSES: ${{ inputs.licenses }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        args=(scan "$INPUT_PATH" --fail-on "$INPUT_FAIL_ON"
+              --json oss-guardian-report.json
+              --html oss-guardian-report.html
+              --sarif oss-guardian-report.sarif
+              --sbom oss-guardian-sbom.json)
+        if [ -n "$INPUT_POLICY" ]; then args+=(--policy "$INPUT_POLICY"); fi
+        if [ "$INPUT_LICENSES" = "true" ]; then args+=(--licenses); fi
+        PYTHONPATH="$ACTION_PATH/src" python3 -m oss_guardian "${args[@]}"
