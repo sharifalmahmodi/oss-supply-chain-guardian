@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+dist/
+*.egg-info/
+oss-guardian-report.*
+oss-guardian-sbom.json
+.cache/
