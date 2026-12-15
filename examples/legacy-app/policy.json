@@ -1,0 +1,7 @@
+{
+  "fail_on_severity": "high",
+  "max_risk_score": 90,
+  "require_pinned": true,
+  "deny_license_categories": ["copyleft"],
+  "allowlist": []
+}
