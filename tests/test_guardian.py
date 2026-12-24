@@ -34,7 +34,8 @@ class TestParsers(unittest.TestCase):
         self.assertIsNone(by_name["django"].version)  # range, not a pin
         self.assertEqual(by_name["uvicorn"].version, "0.30.0")
         self.assertIsNone(by_name["flask"].version)
-        self.assertNotIn("thing", by_name)
+        # 1.1.0: editable VCS installs are kept, with their origin.
+        self.assertEqual(by_name["thing"].origin, "editable")
 
     def test_requirements_include_and_pinned_wins(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -180,7 +181,7 @@ class TestOsvNormalization(unittest.TestCase):
                 result = client.scan([Package("pypi", "requests", "2.19.1")])
                 # Second scan: details come from cache, batch still queried.
                 client.scan([Package("pypi", "requests", "2.19.1")])
-            vulns = result[("pypi", "requests", "2.19.1")]
+            vulns = result[("pypi", "requests", "2.19.1", "registry")]
             self.assertEqual(len(vulns), 1)  # alias de-duplicated
             self.assertGreaterEqual(client.stats["cache_hits"], 2)
 
@@ -283,3 +284,115 @@ class TestReportsAndCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOrigin(unittest.TestCase):
+    """1.1.0: non-registry artifacts keep their origin, never OSV-matched."""
+
+    def test_requirements_editable_and_direct_url_kept(self):
+        pkgs = parse_requirements(
+            "-e git+https://example.invalid/repo#egg=thing\n"
+            "wheelpkg @ https://example.invalid/wheelpkg-1.0-py3-none-any.whl\n"
+            "requests==2.32.0\n", "requirements.txt")
+        by_name = {p.name: p for p in pkgs}
+        self.assertEqual(by_name["thing"].origin, "editable")
+        self.assertEqual(by_name["wheelpkg"].origin, "url")
+        self.assertIn("wheelpkg-1.0", by_name["wheelpkg"].origin_ref)
+        self.assertEqual(by_name["requests"].origin, "registry")
+
+    def test_cargo_workspace_and_git_sources(self):
+        pkgs = parse_cargo_lock(
+            '[[package]]\nname = "app"\nversion = "0.1.0"\n\n'
+            '[[package]]\nname = "serde"\nversion = "1.0.200"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            'checksum = "abc"\n\n'
+            '[[package]]\nname = "fork"\nversion = "0.2.0"\n'
+            'source = "git+https://example.invalid/fork#deadbeef"\n',
+            "Cargo.lock")
+        by_name = {p.name: p for p in pkgs}
+        self.assertEqual(by_name["app"].origin, "workspace")
+        self.assertEqual(by_name["serde"].origin, "registry")
+        self.assertEqual(by_name["fork"].origin, "git")
+
+    def test_gem_git_and_path_sections(self):
+        pkgs = parse_gemfile_lock(
+            "GIT\n  remote: https://example.invalid/webpush.git\n"
+            "  revision: abc123\n  specs:\n    webpush (1.1.0)\n\n"
+            "PATH\n  remote: .\n  specs:\n    mygem (0.1.0)\n\n"
+            "GEM\n  remote: https://rubygems.org/\n  specs:\n"
+            "    rake (13.0.6)\n", "Gemfile.lock")
+        by_name = {p.name: p for p in pkgs}
+        self.assertEqual(by_name["webpush"].origin, "git")
+        self.assertIn("abc123", by_name["webpush"].origin_ref)
+        self.assertEqual(by_name["mygem"].origin, "path")
+        self.assertEqual(by_name["rake"].origin, "registry")
+
+    def test_go_replace_directive(self):
+        pkgs = parse_go_mod(
+            "module example.com/app\n\nrequire (\n"
+            "\tk8s.io/api v0.0.0\n"
+            "\tgithub.com/pkg/errors v0.9.1\n)\n\n"
+            "replace k8s.io/api => ./staging/src/k8s.io/api\n", "go.mod")
+        by_name = {p.name: p for p in pkgs}
+        self.assertEqual(by_name["k8s.io/api"].origin, "replaced")
+        self.assertIsNone(by_name["k8s.io/api"].version)
+        self.assertEqual(by_name["github.com/pkg/errors"].origin, "registry")
+
+    def test_yarn_berry_workspace_not_double_counted(self):
+        pkgs = parse_yarn_lock(
+            '"@babel/cli@workspace:packages/babel-cli":\n'
+            "  version: 0.0.0-use.local\n"
+            '  resolution: "@babel/cli@workspace:packages/babel-cli"\n\n'
+            '"lodash@npm:^4.17.21":\n  version: 4.17.21\n'
+            '  resolution: "lodash@npm:4.17.21"\n', "yarn.lock")
+        self.assertEqual(len(pkgs), 2)
+        by_name = {p.name: p for p in pkgs}
+        self.assertEqual(by_name["@babel/cli"].origin, "workspace")
+        self.assertEqual(by_name["lodash"].origin, "registry")
+
+    def test_package_lock_link_and_workspace(self):
+        lock = json.dumps({"packages": {
+            "": {"dependencies": {"@npmcli/arborist": "^10.0.0"}},
+            "workspaces/arborist": {"name": "@npmcli/arborist",
+                                    "version": "10.0.5"},
+            "node_modules/@npmcli/arborist": {
+                "resolved": "workspaces/arborist", "link": True},
+            "node_modules/lodash": {"version": "4.17.21",
+                "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz"},
+        }})
+        pkgs = parse_package_lock(lock, "package-lock.json")
+        by_name = {p.name: p for p in pkgs}
+        self.assertEqual(len(pkgs), 2)
+        self.assertEqual(by_name["@npmcli/arborist"].origin, "workspace")
+        self.assertEqual(by_name["lodash"].origin, "registry")
+
+    def test_osv_never_queries_non_registry(self):
+        client = OsvClient(cache=DiskCache(None))
+        seen = {}
+
+        def fake_http(method, url, payload=None, timeout=30.0, retries=3):
+            seen["queries"] = payload["queries"]
+            return {"results": [{"vulns": []} for _ in payload["queries"]]}
+
+        pkgs = [Package("pypi", "requests", "2.32.0"),
+                Package("pypi", "thing", "1.0.0", origin="git",
+                        origin_ref="git+https://example.invalid/thing")]
+        with mock.patch.object(osv, "_http_json", fake_http):
+            result = client.query_batch(pkgs)
+        self.assertEqual(len(seen["queries"]), 1)
+        self.assertEqual(seen["queries"][0]["package"]["name"], "requests")
+        self.assertNotIn(pkgs[1].key, result)
+
+    def test_risk_and_policy_for_non_registry(self):
+        finding = score_finding(Finding(Package(
+            "rubygems", "webpush", "1.1.0", origin="git",
+            origin_ref="https://example.invalid/webpush.git@abc")))
+        self.assertEqual(finding.risk_score, 15)
+        self.assertIn("non-registry origin", finding.risk_reasons[0])
+        passed, violations = Policy(deny_non_registry=True).evaluate([finding])
+        self.assertFalse(passed)
+        self.assertIn("non-registry origin", violations[0])
+        sbom = json.loads(render_sbom([finding]))
+        props = {p["name"]: p["value"]
+                 for p in sbom["components"][0]["properties"]}
+        self.assertEqual(props["oss-guardian:origin"], "git")
