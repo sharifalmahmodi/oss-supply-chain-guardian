@@ -49,6 +49,23 @@ _REQ_RE = re.compile(
 _PIN_RE = re.compile(r"==\s*([A-Za-z0-9][A-Za-z0-9.!+_-]*)")
 
 
+def _vcs_or_path_package(target: str, source: str,
+                         editable: bool = False) -> Package:
+    """Editable / VCS requirement: keep it, with its origin, never drop it."""
+    target = target.split(";", 1)[0].strip()
+    egg = re.search(r"[#&]egg=([A-Za-z0-9._-]+)", target)
+    if re.match(r"^(git|hg|svn|bzr)\+", target) or "://" in target:
+        name = egg.group(1) if egg else target.split("#")[0].rstrip("/").rsplit("/", 1)[-1]
+        name = re.sub(r"\.git$", "", name) or "unknown"
+        return Package("pypi", name, None, source, pinned=False,
+                       origin="editable" if editable else "git",
+                       origin_ref=target)
+    name = egg.group(1) if egg else Path(target).name or "unknown"
+    return Package("pypi", name, None, source, pinned=False,
+                   origin="editable" if editable else "path",
+                   origin_ref=target)
+
+
 def parse_requirements(text: str, source: str, base_dir: Path | None = None,
                        _depth: int = 0) -> list[Package]:
     packages: list[Package] = []
@@ -66,16 +83,23 @@ def parse_requirements(text: str, source: str, base_dir: Path | None = None,
                         target.read_text(encoding="utf-8", errors="replace"),
                         str(target), target.parent, _depth + 1))
             continue
+        if line.startswith(("-e ", "--editable ", "-e\t", "--editable\t")):
+            target = line.split(None, 1)[1].strip()
+            packages.append(_vcs_or_path_package(target, source, editable=True))
+            continue
         if line.startswith("-"):
-            # Editable installs, index URLs, hash lines etc. are not packages;
-            # they are surfaced by the caller via the unpinned count only if
-            # they carry a name, which they do not here.
+            # Index URLs, hash lines etc. are options, not packages.
+            continue
+        if re.match(r"^(git|hg|svn|bzr)\+", line):
+            packages.append(_vcs_or_path_package(line, source))
             continue
         # Strip environment markers and inline hashes.
         line = line.split(";", 1)[0].split("--hash", 1)[0].strip().rstrip("\\").strip()
         if " @ " in line:  # direct URL reference: name @ https://...
-            name = line.split(" @ ", 1)[0].strip()
-            packages.append(Package("pypi", name, None, source, pinned=False))
+            name, _, url = line.partition(" @ ")
+            packages.append(Package("pypi", name.strip(), None, source,
+                                    pinned=False, origin="url",
+                                    origin_ref=url.strip()))
             continue
         match = _REQ_RE.match(line)
         if not match:
@@ -99,10 +123,18 @@ def parse_pipfile_lock(text: str, source: str) -> list[Package]:
         for name, meta in (data.get(section) or {}).items():
             version = str(meta.get("version", "")).lstrip("=") or None
             hashes = meta.get("hashes") or []
+            origin, origin_ref = "registry", None
+            for kind in ("git", "path", "file"):
+                if meta.get(kind):
+                    origin, origin_ref = kind, str(meta[kind])
+                    if meta.get("ref"):
+                        origin_ref += f"@{meta['ref']}"
+                    break
             packages.append(Package(
                 "pypi", name, version, source,
                 direct=section == "default",
-                integrity=hashes[0] if hashes else None))
+                integrity=hashes[0] if hashes else None,
+                origin=origin, origin_ref=origin_ref))
     return packages
 
 
@@ -120,7 +152,7 @@ def _parse_toml_packages(text: str, source: str) -> list[dict]:
     packages: list[dict] = []
     current: dict | None = None
     field_re = re.compile(
-        r'^(name|version|checksum)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\')\s*(?:#.*)?$'
+        r'^(name|version|checksum|source)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\'|\{([^}]*)\})\s*(?:#.*)?$'
     )
     for raw_line in text.splitlines():
         line = raw_line.strip()
@@ -135,24 +167,53 @@ def _parse_toml_packages(text: str, source: str) -> list[dict]:
             continue
         match = field_re.match(line)
         if match:
-            value = match.group(2) if match.group(2) is not None else match.group(3)
+            if match.group(4) is not None:  # inline table (poetry source)
+                value = {}
+                for kv in re.finditer(r'(\w+)\s*=\s*"([^"]*)"', match.group(4)):
+                    value[kv.group(1)] = kv.group(2)
+            else:
+                value = match.group(2) if match.group(2) is not None else match.group(3)
             current[match.group(1)] = value
     return packages
 
 
 def parse_poetry_lock(text: str, source: str) -> list[Package]:
-    return [
-        Package("pypi", str(p["name"]), str(p.get("version") or "") or None, source)
-        for p in _parse_toml_packages(text, source) if p.get("name")
-    ]
+    packages = []
+    for p in _parse_toml_packages(text, source):
+        if not p.get("name"):
+            continue
+        src = p.get("source") if isinstance(p.get("source"), dict) else {}
+        kind = str(src.get("type") or "")
+        if kind in ("git", "directory", "url", "file"):
+            origin = kind
+            ref = src.get("url") or src.get("reference")
+            if src.get("resolved_reference"):
+                ref = f"{ref}@{src['resolved_reference']}" if ref else src["resolved_reference"]
+        else:  # no source, or legacy custom index: still a registry release
+            origin, ref = "registry", src.get("url") if kind == "legacy" else None
+        packages.append(Package(
+            "pypi", str(p["name"]), str(p.get("version") or "") or None, source,
+            origin=origin, origin_ref=ref))
+    return packages
 
 
 def parse_cargo_lock(text: str, source: str) -> list[Package]:
-    return [
-        Package("crates", str(p["name"]), str(p.get("version") or "") or None,
-                source, integrity=p.get("checksum"))
-        for p in _parse_toml_packages(text, source) if p.get("name")
-    ]
+    packages = []
+    for p in _parse_toml_packages(text, source):
+        if not p.get("name"):
+            continue
+        src = str(p.get("source") or "")
+        if not src:
+            # No source: workspace/path member, not a crates.io release.
+            origin, ref = "workspace", None
+        elif src.startswith("git+"):
+            origin, ref = "git", src
+        else:  # registry+ / sparse+ crates.io index
+            origin, ref = "registry", None
+        packages.append(Package(
+            "crates", str(p["name"]), str(p.get("version") or "") or None,
+            source, integrity=p.get("checksum"), origin=origin, origin_ref=ref))
+    return packages
 
 
 # --------------------------------------------------------------------------- #
@@ -171,17 +232,35 @@ def parse_package_lock(text: str, source: str) -> list[Package]:
         root = pkgs.get("") or {}
         for field in ("dependencies", "devDependencies", "optionalDependencies"):
             root_deps.update((root.get(field) or {}).keys())
+        workspace_names = {
+            str(meta.get("name")) for path, meta in pkgs.items()
+            if path and "node_modules/" not in path and isinstance(meta, dict)
+            and meta.get("name")}
         for path, meta in pkgs.items():
             if not path or not isinstance(meta, dict):
                 continue
             name = meta.get("name") or path.rsplit("node_modules/", 1)[-1]
-            if not name or meta.get("link"):
+            if not name:
                 continue
+            resolved = str(meta.get("resolved") or "")
+            if meta.get("link"):
+                if name in workspace_names:
+                    continue  # same artifact as its workspace entry below
+                origin, ref = "link", resolved or None
+            elif "node_modules/" not in path:
+                origin, ref = "workspace", path
+            elif resolved and not resolved.startswith(("http://", "https://")):
+                origin, ref = "link", resolved
+            elif resolved.startswith(("https://github.com/", "git+")) or "codeload.github.com" in resolved:
+                origin, ref = "git", resolved
+            else:
+                origin, ref = "registry", None
             packages.append(Package(
                 "npm", name, meta.get("version"), source,
                 direct=name in root_deps,
                 license=meta.get("license"),
-                integrity=meta.get("integrity")))
+                integrity=meta.get("integrity"),
+                origin=origin, origin_ref=ref))
     deps = data.get("dependencies")
     if isinstance(deps, dict) and not packages:  # lockfile v1
         def walk(tree: dict, direct: bool) -> None:
@@ -196,28 +275,62 @@ def parse_package_lock(text: str, source: str) -> list[Package]:
     return packages
 
 
-_YARN_V1_RE = re.compile(r'^"?((?:@[^/"]+/)?[^@"]+)@[^"]*"?:\s*$')
+_YARN_HEADER_RE = re.compile(r'^"?((?:@[^/"]+/)?[^@"]+)@')
 _YARN_VERSION_RE = re.compile(r'^\s+version[: ]\s*"?([^"\s]+)"?\s*$')
-_YARN_RESOLUTION_RE = re.compile(r'^\s+resolution:\s*"((?:@[^/"]+/)?[^@"]+)@npm:([^"]+)"')
+_YARN_RESOLUTION_RE = re.compile(
+    r'^\s+resolution:\s*"((?:@[^/"]+/)?[^@"]+)@([a-z]+):([^"]*)"')
+_YARN_RESOLVED_RE = re.compile(r'^\s+resolved\s+"([^"]+)"')
 
 
 def parse_yarn_lock(text: str, source: str) -> list[Package]:
+    """Block parser: origin comes from Berry resolution / v1 resolved URL."""
     packages: list[Package] = []
-    current: str | None = None
+    current: dict | None = None
+
+    def flush() -> None:
+        if not current or not current.get("name"):
+            return
+        protocol = current.get("protocol")
+        if protocol in (None, "npm"):
+            origin, ref = "registry", None
+            resolved = current.get("resolved") or ""
+            if resolved.startswith(("git+", "https://github.com/")) or \
+                    "codeload.github.com" in resolved:
+                origin, ref = "git", resolved
+            elif resolved.startswith(("file:", "link:", "portal:")):
+                origin, ref = "link", resolved
+        elif protocol in ("workspace", "portal", "link", "patch", "file"):
+            origin, ref = protocol, current.get("ref")
+        elif protocol in ("git", "github"):
+            origin, ref = "git", current.get("ref")
+        else:
+            origin, ref = "url", current.get("ref")
+        packages.append(Package(
+            "npm", current["name"], current.get("version"), source,
+            origin=origin, origin_ref=ref))
+
     for line in text.splitlines():
-        header = _YARN_V1_RE.match(line)
-        if header and not line.startswith((" ", "\t")):
-            current = header.group(1)
+        if line and not line.startswith((" ", "\t", "#")):
+            flush()
+            header = _YARN_HEADER_RE.match(line)
+            current = {"name": header.group(1)} if header else None
             continue
-        resolution = _YARN_RESOLUTION_RE.match(line)  # Berry
-        if resolution:
-            packages.append(Package("npm", resolution.group(1), resolution.group(2), source))
-            current = None
+        if current is None:
             continue
         version = _YARN_VERSION_RE.match(line)
-        if version and current:
-            packages.append(Package("npm", current, version.group(1), source))
-            current = None
+        if version:
+            current["version"] = version.group(1)
+            continue
+        resolution = _YARN_RESOLUTION_RE.match(line)
+        if resolution:
+            current["name"] = resolution.group(1)
+            current["protocol"] = resolution.group(2)
+            current["ref"] = resolution.group(3)
+            continue
+        resolved = _YARN_RESOLVED_RE.match(line)
+        if resolved:
+            current["resolved"] = resolved.group(1)
+    flush()
     return packages
 
 
@@ -229,23 +342,46 @@ _GO_REQUIRE_RE = re.compile(r"^\s*([\w./~-]+)\s+(v[^\s]+)(\s+//\s*indirect)?\s*$
 
 
 def parse_go_mod(text: str, source: str) -> list[Package]:
-    packages = []
-    in_block = False
+    packages: list[Package] = []
+    replacements: dict[str, str] = {}
+    block: str | None = None
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("require ("):
-            in_block = True
-            continue
-        if in_block and stripped == ")":
-            in_block = False
-            continue
-        candidate = stripped[len("require "):] if stripped.startswith("require ") else stripped
-        if in_block or stripped.startswith("require "):
-            match = _GO_REQUIRE_RE.match(candidate)
-            if match:
-                packages.append(Package(
-                    "go", match.group(1), match.group(2), source,
-                    direct=match.group(3) is None))
+        for directive in ("require", "replace"):
+            if stripped.startswith(f"{directive} ("):
+                block = directive
+                break
+        else:
+            if block and stripped == ")":
+                block = None
+                continue
+            directive = block
+            candidate = stripped
+            for name in ("require", "replace"):
+                if stripped.startswith(f"{name} "):
+                    directive, candidate = name, stripped[len(name) + 1:]
+                    break
+            if directive == "require":
+                match = _GO_REQUIRE_RE.match(candidate)
+                if match:
+                    packages.append(Package(
+                        "go", match.group(1), match.group(2), source,
+                        direct=match.group(3) is None))
+            elif directive == "replace" and "=>" in candidate:
+                old, _, new = candidate.partition("=>")
+                old_module = old.strip().split()[0] if old.strip() else ""
+                if old_module:
+                    replacements[old_module] = new.strip()
+    for pkg in packages:
+        target = replacements.get(pkg.name)
+        if target:
+            # The required version is not what builds: a local path or a
+            # fork replaces it, so registry advisories do not describe it.
+            pkg.origin = "replaced"
+            pkg.origin_ref = target
+            if target.startswith((".", "/")):
+                pkg.version = None
+                pkg.pinned = False
     return packages
 
 
@@ -254,18 +390,38 @@ _GEM_SPEC_RE = re.compile(r"^    ([A-Za-z0-9._-]+) \(([^)]+)\)\s*$")
 
 def parse_gemfile_lock(text: str, source: str) -> list[Package]:
     packages = []
-    in_gem_specs = False
+    section = None
+    remote = None
+    revision = None
+    in_specs = False
     for line in text.splitlines():
-        if line.strip() == "specs:" and not line.startswith("    "):
-            in_gem_specs = True
+        if line and not line.startswith(" "):
+            section = line.strip()
+            remote = revision = None
+            in_specs = False
             continue
-        if in_gem_specs and line and not line.startswith(" "):
-            in_gem_specs = False
-        if in_gem_specs:
+        stripped = line.strip()
+        if stripped.startswith("remote:"):
+            remote = stripped[len("remote:"):].strip()
+        elif stripped.startswith("revision:"):
+            revision = stripped[len("revision:"):].strip()
+        elif stripped == "specs:" and not line.startswith("    "):
+            in_specs = True
+            continue
+        if in_specs:
             match = _GEM_SPEC_RE.match(line)
             if match:
                 version = match.group(2).split("-")[0]  # drop platform suffix
-                packages.append(Package("rubygems", match.group(1), version, source))
+                if section == "GIT":
+                    origin = "git"
+                    ref = f"{remote}@{revision}" if remote and revision else remote
+                elif section == "PATH":
+                    origin, ref = "path", remote
+                else:  # GEM / PLUGIN SOURCE: registry release
+                    origin, ref = "registry", None
+                packages.append(Package(
+                    "rubygems", match.group(1), version, source,
+                    origin=origin, origin_ref=ref))
     return packages
 
 
@@ -338,9 +494,13 @@ def collect_packages(paths: list[Path]) -> tuple[list[Package], list[str]]:
                 existing.direct = existing.direct or pkg.direct
                 existing.license = existing.license or pkg.license
                 existing.integrity = existing.integrity or pkg.integrity
-    # Drop an unpinned duplicate when the same package is pinned elsewhere.
-    pinned_names = {(p.ecosystem, p.name) for p in merged.values() if p.version}
+                existing.origin_ref = existing.origin_ref or pkg.origin_ref
+    # Drop an unpinned registry duplicate when the same package is pinned
+    # elsewhere; a non-registry artifact is never a duplicate of a release.
+    pinned_names = {(p.ecosystem, p.name) for p in merged.values()
+                    if p.version and p.is_registry}
     packages = [p for p in merged.values()
-                if p.version or (p.ecosystem, p.name) not in pinned_names]
+                if p.version or not p.is_registry
+                or (p.ecosystem, p.name) not in pinned_names]
     packages.sort(key=lambda p: (p.ecosystem, p.name, p.version or ""))
     return packages, warnings

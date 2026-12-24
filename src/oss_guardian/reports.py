@@ -16,7 +16,7 @@ from .models import Finding
 from .risk import recommended_upgrade, risk_band
 
 TOOL_NAME = "oss-supply-chain-guardian"
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 TOOL_URI = "https://github.com/sharifalmahmodi/oss-supply-chain-guardian"
 
 
@@ -32,6 +32,8 @@ def summarize(findings: list[Finding]) -> dict:
         "malicious_packages": sum(
             1 for f in findings if any(v.malicious for v in f.vulnerabilities)),
         "unpinned_packages": sum(1 for f in findings if f.package.version is None),
+        "non_registry_packages": sum(
+            1 for f in findings if not f.package.is_registry),
         "advisories_by_severity": dict(sorted(severities.items())),
         "ecosystems": dict(sorted(Counter(f.package.ecosystem for f in findings).items())),
         "highest_risk_score": max((f.risk_score for f in findings), default=0),
@@ -75,7 +77,8 @@ def render_terminal(report: dict, *, color: bool = False) -> str:
         f"Packages scanned: {summary['packages_scanned']}  "
         f"with known vulnerabilities: {summary['packages_with_vulnerabilities']}  "
         f"advisories: {summary['total_advisories']}  "
-        f"unpinned: {summary['unpinned_packages']}",
+        f"unpinned: {summary['unpinned_packages']}  "
+        f"non-registry origin: {summary.get('non_registry_packages', 0)}",
         "",
     ]
     risky = [f for f in report["findings"] if f["risk_score"] > 0]
@@ -85,7 +88,9 @@ def render_terminal(report: dict, *, color: bool = False) -> str:
         pkg = finding["package"]
         lines.append(
             f"[{finding['risk_band'].upper():8}] {pkg['name']}@{pkg['version'] or 'unpinned'}"
-            f" ({pkg['ecosystem']})  risk {finding['risk_score']}/100")
+            f" ({pkg['ecosystem']}"
+            f"{'' if pkg.get('origin', 'registry') == 'registry' else ', origin: ' + pkg['origin']})"
+            f"  risk {finding['risk_score']}/100")
         for vuln in finding["vulnerabilities"]:
             cvss = f" CVSS {vuln['cvss_score']}" if vuln["cvss_score"] is not None else ""
             fixed = (f"  fix: upgrade to {', '.join(vuln['fixed_versions'])}"
@@ -155,6 +160,7 @@ def render_html(report: dict) -> str:
         (summary["packages_with_vulnerabilities"], "with known vulnerabilities"),
         (summary["total_advisories"], "advisories (de-duplicated)"),
         (summary["unpinned_packages"], "unpinned versions"),
+        (summary.get("non_registry_packages", 0), "non-registry origin"),
         (summary["highest_risk_score"], "highest risk score / 100"),
     ]
     cards_html = "".join(
@@ -190,7 +196,10 @@ def render_html(report: dict) -> str:
             f'<div class="meta">{_esc(pkg["ecosystem"])} · '
             f'{"direct" if pkg["direct"] else "transitive"} · '
             f'license: {_esc(pkg["license"] or "unknown")} '
-            f'({_esc(finding["license_category"])}) · <code>{_esc(pkg["purl"])}</code></div>'
+            f'({_esc(finding["license_category"])}) · origin: '
+            f'{_esc(pkg.get("origin", "registry"))}'
+            f'{(" (" + _esc(pkg["origin_ref"]) + ")") if pkg.get("origin_ref") else ""} · '
+            f'<code>{_esc(pkg["purl"])}</code></div>'
             f"{table}{upgrade}<ul class=\"why\">{why}</ul></section>")
 
     return f"""<!DOCTYPE html>
@@ -272,10 +281,18 @@ def render_sbom(findings: list[Finding]) -> str:
                 {"name": "oss-guardian:ecosystem", "value": pkg.ecosystem},
                 {"name": "oss-guardian:direct", "value": str(pkg.direct).lower()},
                 {"name": "oss-guardian:risk-score", "value": str(finding.risk_score)},
+                {"name": "oss-guardian:origin", "value": pkg.origin},
             ],
         }
         if pkg.version:
             component["version"] = pkg.version
+        if pkg.origin_ref:
+            component["properties"].append(
+                {"name": "oss-guardian:origin-ref", "value": pkg.origin_ref})
+            if pkg.origin_ref.startswith(("http://", "https://", "git+")):
+                component["externalReferences"] = [
+                    {"type": "vcs" if pkg.origin in ("git", "editable") else "distribution",
+                     "url": pkg.origin_ref}]
         if pkg.license:
             component["licenses"] = [{"license": {"name": pkg.license}}]
         if pkg.integrity and "-" in pkg.integrity:

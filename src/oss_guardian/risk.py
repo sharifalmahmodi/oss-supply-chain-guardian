@@ -71,10 +71,15 @@ def score_finding(finding: Finding) -> Finding:
         if not any(v.fixed_versions for v in finding.vulnerabilities):
             score += 8
             reasons.append("+8 no fixed version published yet")
-    if pkg.version is None:
+    if not pkg.is_registry:
+        score += 15
+        ref = f": {pkg.origin_ref}" if pkg.origin_ref else ""
+        reasons.append(f"+15 non-registry origin ({pkg.origin}{ref}); registry "
+                       "advisories do not describe this artifact")
+    elif pkg.version is None:
         score += 18
         reasons.append("+18 version is not pinned; what installs tomorrow is unknown")
-    if not pkg.integrity and pkg.ecosystem in ("npm", "crates", "pypi"):
+    if pkg.is_registry and not pkg.integrity and pkg.ecosystem in ("npm", "crates", "pypi"):
         score += 4
         reasons.append("+4 no integrity hash recorded in the manifest")
     if pkg.direct and finding.vulnerabilities:
@@ -115,6 +120,7 @@ class Policy:
     fail_on_severity: str = "high"        # low|medium|high|critical|never
     max_risk_score: int = 100             # fail if any package exceeds this
     require_pinned: bool = False
+    deny_non_registry: bool = False  # fail on git/path/workspace/replaced origins
     deny_licenses: list[str] = field(default_factory=list)   # substrings, case-insensitive
     deny_license_categories: list[str] = field(default_factory=list)
     # [{"id": "CVE-...", "reason": "...", "expires": "2027-01-01"}]
@@ -178,6 +184,11 @@ class Policy:
                                   f"> policy max {self.max_risk_score}")
             if self.require_pinned and pkg.version is None:
                 violations.append(f"{label}: version is not pinned (policy requires pins)")
+            if self.deny_non_registry and not pkg.is_registry:
+                violations.append(
+                    f"{label}: non-registry origin ({pkg.origin}"
+                    f"{': ' + pkg.origin_ref if pkg.origin_ref else ''}) "
+                    "denied by policy")
             license_text = (pkg.license or "").lower()
             for denied in self.deny_licenses:
                 if denied.lower() in license_text:

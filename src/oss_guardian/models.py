@@ -45,6 +45,10 @@ def normalize_name(ecosystem: str, name: str) -> str:
     return name
 
 
+ORIGINS = {"registry", "git", "path", "workspace", "link", "url", "file",
+           "directory", "replaced", "editable", "patch", "portal"}
+
+
 @dataclass
 class Package:
     ecosystem: str  # internal key, e.g. "pypi"
@@ -55,20 +59,35 @@ class Package:
     pinned: bool = True
     license: str | None = None
     integrity: str | None = None
+    # Where the artifact actually comes from. Anything other than
+    # "registry" is a different artifact from the same-named registry
+    # release, so registry advisories must not be matched against it.
+    origin: str = "registry"
+    origin_ref: str | None = None  # URL / path / replacement target
 
     def __post_init__(self) -> None:
         self.name = normalize_name(self.ecosystem, self.name)
         if self.version is not None:
             self.version = self.version.strip().lstrip("v=") or None
         self.pinned = self.version is not None and self.pinned
+        if self.origin not in ORIGINS:
+            self.origin = "url"
+        if self.origin_ref is not None:
+            self.origin_ref = str(self.origin_ref).strip() or None
+
+    @property
+    def is_registry(self) -> bool:
+        return self.origin == "registry"
 
     @property
     def osv_ecosystem(self) -> str:
         return ECOSYSTEMS[self.ecosystem]
 
     @property
-    def key(self) -> tuple[str, str, str | None]:
-        return (self.ecosystem, self.name, self.version)
+    def key(self) -> tuple[str, str, str | None, str]:
+        # Origin is part of identity: a workspace copy and a registry
+        # release with the same name/version are different artifacts.
+        return (self.ecosystem, self.name, self.version, self.origin)
 
     @property
     def purl(self) -> str:

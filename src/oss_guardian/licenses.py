@@ -60,7 +60,7 @@ def enrich_licenses(packages: list[Package], cache: DiskCache) -> int:
     """Fill missing licenses in place; returns how many were resolved."""
     resolved = 0
     for pkg in packages:
-        if pkg.license or pkg.ecosystem not in ("pypi", "npm"):
+        if pkg.license or not pkg.is_registry or pkg.ecosystem not in ("pypi", "npm"):
             continue
         found = fetch_license(pkg, cache)
         if found:

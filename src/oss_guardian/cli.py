@@ -41,6 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="override policy fail_on_severity")
     scan.add_argument("--require-pinned", action="store_true",
                       help="fail when any dependency version is not pinned")
+    scan.add_argument("--deny-non-registry", action="store_true",
+                      help="fail on git/path/workspace/replaced origins")
     scan.add_argument("--licenses", action="store_true",
                       help="enrich missing licenses from PyPI/npm registries")
     scan.add_argument("--offline", action="store_true",
@@ -95,6 +97,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
         policy.fail_on_severity = args.fail_on
     if args.require_pinned:
         policy.require_pinned = True
+    if args.deny_non_registry:
+        policy.deny_non_registry = True
 
     cache = DiskCache(args.cache_dir, ttl_hours=args.cache_ttl_hours)
     if args.licenses and not args.offline:
@@ -137,6 +141,8 @@ def cmd_inventory(args: argparse.Namespace) -> int:
         print(f"# {manifest}")
     for pkg in packages:
         print(f"{pkg.purl}\t{'direct' if pkg.direct else 'transitive'}"
+              f"\torigin:{pkg.origin}"
+              f"{'(' + pkg.origin_ref + ')' if pkg.origin_ref else ''}"
               f"\t{pkg.license or 'license:unknown'}")
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)

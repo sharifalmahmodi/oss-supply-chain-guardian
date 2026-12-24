@@ -22,7 +22,7 @@ from .cvss import cvss3_base_score, severity_from_score
 from .models import Package, Vulnerability
 
 OSV_BASE = "https://api.osv.dev"
-USER_AGENT = "oss-supply-chain-guardian/1.0 (+https://github.com/sharifalmahmodi/oss-supply-chain-guardian)"
+USER_AGENT = "oss-supply-chain-guardian/1.1 (+https://github.com/sharifalmahmodi/oss-supply-chain-guardian)"
 BATCH_LIMIT = 1000  # documented OSV querybatch limit
 
 
@@ -188,7 +188,9 @@ class OsvClient:
 
     # -- batch lookup: package -> [vuln ids] ------------------------------- #
     def query_batch(self, packages: list[Package]) -> dict[tuple, list[str]]:
-        pinned = [p for p in packages if p.version]
+        # Only registry releases are matched: advisories for a same-named
+        # registry package do not describe a git/path/workspace artifact.
+        pinned = [p for p in packages if p.version and p.is_registry]
         results: dict[tuple, list[str]] = {p.key: [] for p in pinned}
         for start in range(0, len(pinned), BATCH_LIMIT):
             chunk = pinned[start:start + BATCH_LIMIT]
