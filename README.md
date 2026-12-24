@@ -55,16 +55,42 @@ deliberately different in three ways:
    when data is unavailable. Only package name + ecosystem + version ever
    leave the machine; your source code never does.
 
+## 1.1.0 — origin awareness (2026-12-24)
+
+A git checkout, a local path, a workspace member or a `go.mod` replace
+target is **not** the same-named registry release — matching registry
+advisories against it can report a fork "clean" (or flag it) based on a
+different artifact. 1.1.0 carries every package's `origin` and
+`origin_ref` through inventory, reports and the SBOM, only sends registry
+releases to OSV, scores non-registry origins +15 with a named reason, and
+can fail CI on them (`deny_non_registry` / `--deny-non-registry`).
+
+Measured before fixing, on 16 real public manifests (rails/gitlab/mastodon
+`Gemfile.lock`, ripgrep `Cargo.lock`, kubernetes/prometheus `go.mod`,
+babel `yarn.lock`, npm `package-lock.json`, poetry `poetry.lock`, seven
+`requirements.txt`; convenience sample): **277 non-registry packages, of
+which 1.0.0 treated 267 as registry releases and dropped 10** — e.g.
+mastodon's git-sourced `webpush`, rails' path gems, kubernetes'
+`k8s.io/api` replaced by `./staging/...`, babel's workspace packages.
+After the fix: **277/277 origin-preserved, 0 dropped**. The same run
+found the Yarn Berry parser double-counting every resolved package
+(babel: 2,172 records for 1,172 blocks). Reproduce with
+`scripts/origin_benchmark.py`; numbers in `docs/origin.json`.
+
+![Origin benchmark](docs/screenshots/04-origin-benchmark.png)
+*PIL rendering of the real benchmark output in `docs/origin.json` —
+labelled as a rendering, not a terminal capture.*
+
 ## What it does
 
 | Stage | Detail |
 |---|---|
-| **Inventory** | `requirements*.txt` (pins, ranges, extras, markers, `-r` includes), `Pipfile.lock`, `poetry.lock`, `package-lock.json` (v1/v2/v3, scoped), `yarn.lock` (v1 + Berry), `Cargo.lock`, `go.mod` (direct/indirect), `Gemfile.lock`. Unpinned entries stay in the inventory as findings. |
-| **Match** | OSV.dev `querybatch` (≤1,000 per request, pagination followed), advisory details fetched with bounded parallelism (8 in flight), retries with backoff, TTL disk cache. |
+| **Inventory** | `requirements*.txt` (pins, ranges, extras, markers, `-r` includes, editable/VCS/direct-URL), `Pipfile.lock`, `poetry.lock`, `package-lock.json` (v1/v2/v3, scoped, link/workspace), `yarn.lock` (v1 + Berry workspace/portal/link/patch), `Cargo.lock`, `go.mod` (direct/indirect, replace), `Gemfile.lock` (GEM/GIT/PATH). Unpinned and non-registry entries stay in the inventory as findings, with their origin. |
+| **Match** | OSV.dev `querybatch` (≤1,000 per request, pagination followed) for registry releases only — non-registry artifacts are reported, never matched against same-named releases. Advisory details fetched with bounded parallelism (8 in flight), retries with backoff, TTL disk cache. |
 | **Normalize** | GHSA/PYSEC/CVE records for the same flaw are merged by CVE id; CVSS v3.1 base scores are *computed from the vector* (FIRST.org equations), not guessed; `MAL-` malicious-package advisories are critical by definition; fixed versions extracted per ecosystem. |
 | **Score** | Explainable 0–100 risk per package + license classification (permissive / weak-copyleft / copyleft / unknown), optional license enrichment from PyPI/npm registries. |
 | **Report** | Terminal summary, JSON, self-contained HTML (no scripts, no external requests, all metadata escaped), SARIF 2.1.0 for GitHub Code Scanning, CycloneDX 1.5 SBOM with purls. |
-| **Gate** | JSON policy file: `fail_on_severity`, `max_risk_score`, `require_pinned`, `deny_licenses`, `deny_license_categories`, expiring `allowlist`. Stable exit codes: `0` pass, `1` violations, `2` input error, `3` data unavailable. |
+| **Gate** | JSON policy file: `fail_on_severity`, `max_risk_score`, `require_pinned`, `deny_non_registry`, `deny_licenses`, `deny_license_categories`, expiring `allowlist`. Stable exit codes: `0` pass, `1` violations, `2` input error, `3` data unavailable. |
 
 ![Package findings with remediation](docs/screenshots/02-package-findings.png)
 *Per-package findings: advisory, severity, computed CVSS, summary, and the
@@ -116,6 +142,7 @@ Or install it: `pip install .` then run `oss-guardian scan .`
   "fail_on_severity": "high",
   "max_risk_score": 90,
   "require_pinned": true,
+  "deny_non_registry": false,
   "deny_license_categories": ["copyleft"],
   "allowlist": [
     {"id": "CVE-2021-0001", "reason": "code path unreachable, tracked in #42",
@@ -149,7 +176,7 @@ advisories for these old versions — that drift is the point of the tool.
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-22 offline tests (no network; OSV transport is faked): every parser incl.
+30 offline tests (no network; OSV transport is faked): every parser incl.
 edge cases, CVSS vectors against FIRST.org reference scores, alias
 de-duplication, batch pagination + cache, offline cold-cache failure, risk
 scoring, policy gate + allowlist expiry, HTML escaping of untrusted package
@@ -175,6 +202,9 @@ Python 3.10–3.12.
 - Ecosystems: PyPI, npm, crates.io, Go, RubyGems (Maven planned). Transitive
   resolution comes from lockfiles; a bare `requirements.txt` cannot reveal
   transitive deps — commit a lockfile.
+- Non-registry artifacts (git/path/workspace/replaced) are inventoried and
+  scored, but not advisory-matched: no public database describes your fork.
+  Audit those checkouts themselves.
 - License classification is heuristic text matching, not legal advice.
 - Risk weights are a transparent default, not a universal truth — read
   `src/oss_guardian/risk.py` and tune them to your threat model.
