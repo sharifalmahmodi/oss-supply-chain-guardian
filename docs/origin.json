@@ -1,0 +1,169 @@
+{
+  "benchmark": "origin blindness on real public manifests",
+  "date": "2026-12-24",
+  "sample": "16 real public manifests fetched from GitHub (rails/gitlab/mastodon Gemfile.lock, ripgrep Cargo.lock, kubernetes/prometheus go.mod, babel yarn.lock, npm package-lock.json, poetry poetry.lock, home-assistant/a1111/comfy/django/ansible/textgen/whisper requirements.txt); convenience sample, not a prevalence estimate",
+  "ground_truth": "origin fields in each manifest itself (GIT/PATH sections, missing Cargo source, go replace, Berry workspace/link resolutions, npm link entries), parsed independently in scripts/origin_benchmark.py",
+  "before_1_0_0": {
+    "inventory": 12694,
+    "non_registry_ground_truth": 277,
+    "dropped": 10,
+    "treated_as_registry": 267,
+    "origin_preserved": 0,
+    "affected_share_of_inventory_pct": 2.18
+  },
+  "after_1_1_0": {
+    "inventory": 11704,
+    "non_registry_ground_truth": 277,
+    "dropped": 0,
+    "treated_as_registry": 0,
+    "origin_preserved": 277,
+    "affected_share_of_inventory_pct": 0.0
+  },
+  "note": "inventory falls 12694 -> 11704 because the 1.0.0 Yarn Berry parser emitted every resolved package twice (version line + resolution line); babel yarn.lock has 1172 blocks, 1.0.0 reported 2172 records. npm inventory rises by 10 link/workspace entries previously dropped.",
+  "per_manifest_after": [
+    {
+      "file": "a1111-requirements.txt",
+      "inventory": 35,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "ansible-requirements.txt",
+      "inventory": 5,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "babel-yarn.lock",
+      "inventory": 1172,
+      "non_registry_ground_truth": 163,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 163,
+      "examples": []
+    },
+    {
+      "file": "comfy-requirements.txt",
+      "inventory": 34,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "django-requirements.txt",
+      "inventory": 20,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "gitlab-Gemfile.lock",
+      "inventory": 825,
+      "non_registry_ground_truth": 40,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 40,
+      "examples": []
+    },
+    {
+      "file": "home-assistant-requirements.txt",
+      "inventory": 7182,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "kubernetes-go.mod",
+      "inventory": 200,
+      "non_registry_ground_truth": 33,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 33,
+      "examples": []
+    },
+    {
+      "file": "mastodon-Gemfile.lock",
+      "inventory": 347,
+      "non_registry_ground_truth": 1,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 1,
+      "examples": []
+    },
+    {
+      "file": "npm-package-lock.json",
+      "inventory": 1178,
+      "non_registry_ground_truth": 16,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 16,
+      "examples": []
+    },
+    {
+      "file": "poetry-poetry.lock",
+      "inventory": 77,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "prometheus-go.mod",
+      "inventory": 253,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "rails-Gemfile.lock",
+      "inventory": 269,
+      "non_registry_ground_truth": 14,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 14,
+      "examples": []
+    },
+    {
+      "file": "ripgrep-Cargo.lock",
+      "inventory": 64,
+      "non_registry_ground_truth": 10,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 10,
+      "examples": []
+    },
+    {
+      "file": "textgen-requirements.txt",
+      "inventory": 36,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    },
+    {
+      "file": "whisper-requirements.txt",
+      "inventory": 7,
+      "non_registry_ground_truth": 0,
+      "dropped": 0,
+      "treated_as_registry": 0,
+      "origin_preserved": 0,
+      "examples": []
+    }
+  ]
+}
