@@ -81,6 +81,33 @@ found the Yarn Berry parser double-counting every resolved package
 *PIL rendering of the real benchmark output in `docs/origin.json` —
 labelled as a rendering, not a terminal capture.*
 
+## 1.2.0 — strict policy contract (2026-12-26)
+
+The policy file is the gate; a coerced policy silently widens or narrows
+it. Measured before fixing on a fixed 27-document grid (3 valid controls,
+24 one-field-invalid variants) against a critical-CVE finding, legacy
+1.1.0 accepted or crashed unnamed on **22 of 24** invalid policies: an
+allowlist entry without `expires` suppressed the critical CVE
+**permanently** (still suppressed when evaluated in 2035), an entry
+without `reason` suppressed it undocumented, a typo'd
+`deny_license_categories: ["copy-left"]` passed the gate while denying
+nothing, `"deny_licenses": "GPL"` iterated characters into 3 spurious
+violations, `"require_pinned": "false"` enabled the pin check, and 6
+variants crashed with unnamed exceptions the CLI does not catch.
+1.2.0 validates the whole policy by field name — absent means documented
+default, present-but-invalid is refused: allowlist entries require
+exactly `id` + non-empty `reason` + ISO `expires`, flags must be real
+booleans, `max_risk_score` an integer, deny lists lists of non-empty
+strings, categories from the known set, `fail_on_severity` one of
+`low|medium|high|critical|never`. After the fix: **24/24 invalid refused
+by name, valid controls byte-identical outcomes**. Reproduce with
+`scripts/policy_contract_benchmark.py`; numbers in
+`docs/policy-contract.json`. Headline scan numbers unchanged, not re-run.
+
+![Policy contract benchmark](docs/screenshots/05-policy-contract.png)
+*PIL rendering of the real benchmark output in `docs/policy-contract.json`
+— labelled as a rendering, not a terminal capture.*
+
 ## What it does
 
 | Stage | Detail |
@@ -176,7 +203,7 @@ advisories for these old versions — that drift is the point of the tool.
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-30 offline tests (no network; OSV transport is faked): every parser incl.
+35 offline tests (no network; OSV transport is faked): every parser incl.
 edge cases, CVSS vectors against FIRST.org reference scores, alias
 de-duplication, batch pagination + cache, offline cold-cache failure, risk
 scoring, policy gate + allowlist expiry, HTML escaping of untrusted package

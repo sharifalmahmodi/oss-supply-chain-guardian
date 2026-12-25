@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oss-supply-chain-guardian"
-version = "1.1.0"
+version = "1.2.0"
 description = "Audit open-source dependencies against OSV.dev: inventory, SBOM, explainable risk scores, SARIF/HTML reports and a CI policy gate."
 readme = "README.md"
 license = { text = "MIT" }

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0 — 2026-12-26
+
+Strict policy contract. A coerced policy silently widens or narrows the
+CI gate its author wrote.
+
+- Allowlist entries now require exactly `id`, a non-empty `reason` and an
+  ISO-date `expires`; in 1.1.0 an entry without `expires` suppressed its
+  CVE permanently (measured: still suppressed when evaluated in 2035) and
+  an entry without `reason` suppressed it undocumented.
+- Whole-policy validation by field name, shared by `Policy.from_file` and
+  `Policy.evaluate`: real booleans for flags (`"false"` no longer enables
+  a check), integer `max_risk_score` (no bool/float/string), deny lists
+  must be lists of non-empty strings (a bare `"GPL"` string no longer
+  iterates characters), `deny_license_categories` entries must be known
+  categories (a typo like `"copy-left"` no longer denies nothing
+  silently), `fail_on_severity` one of low/medium/high/critical/never
+  (`"unknown"` refused), top-level policy must be a JSON object.
+- Measured on a fixed 27-document grid before fixing: legacy accepted or
+  crashed unnamed on 22/24 invalid policies (6 unnamed crashes); after:
+  24/24 refused by name, valid controls unchanged
+  (`docs/policy-contract.json`, `scripts/policy_contract_benchmark.py`).
+
 ## 1.1.0 — 2026-12-24
 
 Origin awareness. A git/path/workspace/replaced artifact is not the
