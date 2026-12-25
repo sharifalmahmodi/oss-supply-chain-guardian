@@ -225,6 +225,58 @@ class TestRiskAndPolicy(unittest.TestCase):
             {"id": "CVE-2021-0001", "reason": "old", "expires": "2020-01-01"}])
         self.assertFalse(expired.evaluate([finding], today=date(2026, 12, 14))[0])
 
+    def test_policy_allowlist_requires_reason_and_expiry(self):
+        # 1.2.0: an exception without expiry was silently permanent in 1.1.0.
+        for entry in ({"id": "CVE-2021-0001", "reason": "tracked"},
+                      {"id": "CVE-2021-0001", "expires": "2999-01-01"},
+                      {"id": "CVE-2021-0001", "reason": "  ",
+                       "expires": "2999-01-01"},
+                      {"id": "CVE-2021-0001", "reason": "x", "expires": "soon"},
+                      {"reason": "x", "expires": "2999-01-01"},
+                      {"id": "CVE-2021-0001", "reason": "x",
+                       "expires": "2999-01-01", "expire": "2020-01-01"}):
+            with self.assertRaises(ValueError, msg=str(entry)):
+                Policy(allowlist=[entry]).evaluate([self._finding()])
+
+    def test_policy_rejects_coerced_types(self):
+        for kwargs in ({"require_pinned": "false"},
+                       {"deny_non_registry": "false"},
+                       {"max_risk_score": "90"},
+                       {"max_risk_score": 90.5},
+                       {"max_risk_score": True},
+                       {"max_risk_score": None},
+                       {"deny_licenses": "GPL"},
+                       {"deny_licenses": [""]},
+                       {"deny_licenses": [123]},
+                       {"deny_license_categories": "copyleft"},
+                       {"allowlist": ["CVE-2021-0001"]},
+                       {"allowlist": {"id": "CVE-2021-0001"}}):
+            with self.assertRaises(ValueError, msg=str(kwargs)):
+                Policy(**kwargs).evaluate([self._finding()])
+
+    def test_policy_rejects_typo_category_and_unknown_severity(self):
+        # A typo'd category used to deny nothing, silently.
+        with self.assertRaises(ValueError):
+            Policy(deny_license_categories=["copy-left"]).evaluate(
+                [self._finding()])
+        with self.assertRaises(ValueError):
+            Policy(fail_on_severity="unknown").evaluate([self._finding()])
+
+    def test_policy_file_must_be_object(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for text in ("[]", '"high"', "42"):
+                path = Path(tmp) / "policy.json"
+                path.write_text(text)
+                with self.assertRaises(ValueError, msg=text):
+                    Policy.from_file(path)
+
+    def test_policy_error_names_the_field(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "policy.json"
+            path.write_text('{"allowlist": [{"id": "CVE-1", "reason": "x"}]}')
+            with self.assertRaisesRegex(ValueError, r"allowlist\[0\]\.expires"):
+                Policy.from_file(path)
+
     def test_policy_rejects_unknown_keys(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.json"
