@@ -22,7 +22,7 @@ from .cvss import cvss3_base_score, severity_from_score
 from .models import Package, Vulnerability
 
 OSV_BASE = "https://api.osv.dev"
-USER_AGENT = "oss-supply-chain-guardian/1.1 (+https://github.com/sharifalmahmodi/oss-supply-chain-guardian)"
+USER_AGENT = "oss-supply-chain-guardian/1.2 (+https://github.com/sharifalmahmodi/oss-supply-chain-guardian)"
 BATCH_LIMIT = 1000  # documented OSV querybatch limit
 
 

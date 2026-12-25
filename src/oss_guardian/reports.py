@@ -16,7 +16,7 @@ from .models import Finding
 from .risk import recommended_upgrade, risk_band
 
 TOOL_NAME = "oss-supply-chain-guardian"
-TOOL_VERSION = "1.1.0"
+TOOL_VERSION = "1.2.0"
 TOOL_URI = "https://github.com/sharifalmahmodi/oss-supply-chain-guardian"
 
 

@@ -115,6 +115,10 @@ def risk_band(score: int) -> str:
 # Policy
 # --------------------------------------------------------------------------- #
 
+LICENSE_CATEGORIES = ("permissive", "weak-copyleft", "copyleft", "unknown")
+FAIL_ON_VALUES = ("low", "medium", "high", "critical", "never")
+
+
 @dataclass
 class Policy:
     fail_on_severity: str = "high"        # low|medium|high|critical|never
@@ -124,6 +128,8 @@ class Policy:
     deny_licenses: list[str] = field(default_factory=list)   # substrings, case-insensitive
     deny_license_categories: list[str] = field(default_factory=list)
     # [{"id": "CVE-...", "reason": "...", "expires": "2027-01-01"}]
+    # All three fields are required: an exception without a reason or an
+    # expiry date is refused, never silently permanent.
     allowlist: list[dict] = field(default_factory=list)
 
     @classmethod
@@ -132,39 +138,89 @@ class Policy:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError(f"{path}: cannot read policy ({exc})") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"{path}: policy must be a JSON object, "
+                             f"got {type(data).__name__}")
         known = {f for f in cls.__dataclass_fields__}
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"{path}: unknown policy keys {sorted(unknown)}; "
                              f"valid keys are {sorted(known)}")
         policy = cls(**data)
-        policy.validate()
+        try:
+            policy.validate()
+        except ValueError as exc:
+            raise ValueError(f"{path}: {exc}") from exc
         return policy
 
     def validate(self) -> None:
-        if self.fail_on_severity not in (*SEVERITY_ORDER, "never"):
+        """Strict contract: absent = documented default, present-but-invalid
+        is refused by field name. Nothing is coerced by truthiness or
+        iteration, because a coerced policy silently widens or narrows the
+        gate the author wrote."""
+        if self.fail_on_severity not in FAIL_ON_VALUES:
             raise ValueError(f"fail_on_severity must be one of "
-                             f"{sorted(SEVERITY_ORDER)} or 'never'")
-        if not 0 <= self.max_risk_score <= 100:
-            raise ValueError("max_risk_score must be between 0 and 100")
+                             f"{list(FAIL_ON_VALUES)}, got {self.fail_on_severity!r}")
+        if isinstance(self.max_risk_score, bool) or \
+                not isinstance(self.max_risk_score, int) or \
+                not 0 <= self.max_risk_score <= 100:
+            raise ValueError("max_risk_score must be an integer between 0 and "
+                             f"100, got {self.max_risk_score!r}")
+        for name in ("require_pinned", "deny_non_registry"):
+            value = getattr(self, name)
+            if not isinstance(value, bool):
+                raise ValueError(f"{name} must be true or false, got {value!r}")
+        for name in ("deny_licenses", "deny_license_categories"):
+            value = getattr(self, name)
+            if not isinstance(value, list) or any(
+                    not isinstance(item, str) or not item.strip()
+                    for item in value):
+                raise ValueError(f"{name} must be a list of non-empty strings, "
+                                 f"got {value!r}")
+        bad_categories = [c for c in self.deny_license_categories
+                          if c not in LICENSE_CATEGORIES]
+        if bad_categories:
+            raise ValueError("deny_license_categories entries must be one of "
+                             f"{list(LICENSE_CATEGORIES)}, got {bad_categories!r} "
+                             "(a typo here would silently deny nothing)")
+        if not isinstance(self.allowlist, list):
+            raise ValueError(f"allowlist must be a list of objects, "
+                             f"got {self.allowlist!r}")
+        for index, entry in enumerate(self.allowlist):
+            where = f"allowlist[{index}]"
+            if not isinstance(entry, dict):
+                raise ValueError(f"{where} must be an object with id, reason "
+                                 f"and expires, got {entry!r}")
+            unknown = set(entry) - {"id", "reason", "expires"}
+            if unknown:
+                raise ValueError(f"{where} has unknown keys {sorted(unknown)}; "
+                                 "valid keys are ['expires', 'id', 'reason']")
+            for key in ("id", "reason", "expires"):
+                value = entry.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{where}.{key} is required and must be a "
+                                     f"non-empty string, got {value!r}")
+            try:
+                date.fromisoformat(entry["expires"].strip())
+            except ValueError:
+                raise ValueError(f"{where}.expires must be an ISO date "
+                                 f"(YYYY-MM-DD), got {entry['expires']!r}") from None
 
     def _allowlisted(self, vuln_ids: set[str], today: date) -> bool:
+        # validate() has already guaranteed id/reason/expires on every entry,
+        # so an exception can never be permanent or undocumented.
         for entry in self.allowlist:
-            if entry.get("id") not in vuln_ids:
+            if entry["id"].strip() not in vuln_ids:
                 continue
-            expires = entry.get("expires")
-            if expires:
-                try:
-                    if date.fromisoformat(str(expires)) < today:
-                        continue  # expired exceptions stop protecting you
-                except ValueError:
-                    continue
+            if date.fromisoformat(entry["expires"].strip()) < today:
+                continue  # expired exceptions stop protecting you
             return True
         return False
 
     def evaluate(self, findings: list[Finding],
                  today: date | None = None) -> tuple[bool, list[str]]:
         """Return (passed, human-readable violations)."""
+        self.validate()
         today = today or date.today()
         violations: list[str] = []
         threshold = SEVERITY_ORDER.get(self.fail_on_severity, 99)
