@@ -1,0 +1,361 @@
+{
+  "measured_on": "2026-12-26",
+  "note": "legacy column is a labelled reproduction of shipped 1.1.0 policy paths, verified against the unmodified package before the fix; fixed column imports current code",
+  "summary": {
+    "grid_cases": 27,
+    "valid_controls": 3,
+    "valid_controls_unchanged": true,
+    "legacy_invalid_accepted_or_unnamed_crash": 22,
+    "legacy_unnamed_crashes": 6,
+    "fixed_invalid_refused_by_name": 24,
+    "invalid_cases": 24
+  },
+  "rows": [
+    {
+      "case": "valid_default",
+      "valid_control": true,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      }
+    },
+    {
+      "case": "valid_full",
+      "valid_control": true,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      }
+    },
+    {
+      "case": "valid_allowlist_expired",
+      "valid_control": true,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      }
+    },
+    {
+      "case": "allowlist_no_expires",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": true,
+        "violations": 0
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpic6jewkd/policy.json: allowlist[0].expires is required and must be a non-empty string, got None"
+      }
+    },
+    {
+      "case": "allowlist_no_expires_far_future",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": true,
+        "violations": 0
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpyxzx0u93/policy.json: allowlist[0].expires is required and must be a non-empty string, got None"
+      }
+    },
+    {
+      "case": "allowlist_no_reason",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": true,
+        "violations": 0
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmppvn8cpi6/policy.json: allowlist[0].reason is required and must be a non-empty string, got None"
+      }
+    },
+    {
+      "case": "allowlist_empty_reason",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": true,
+        "violations": 0
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp2rtvgr8h/policy.json: allowlist[0].reason is required and must be a non-empty string, got '  '"
+      }
+    },
+    {
+      "case": "allowlist_bad_expires",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp7u0yprt3/policy.json: allowlist[0].expires must be an ISO date (YYYY-MM-DD), got 'soon'"
+      }
+    },
+    {
+      "case": "allowlist_missing_id",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpukrcsf4b/policy.json: allowlist[0].id is required and must be a non-empty string, got None"
+      }
+    },
+    {
+      "case": "allowlist_entry_string",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "unnamed_crash_evaluate",
+        "detail": "AttributeError: 'str' object has no attribute 'get'"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmppr2de_8w/policy.json: allowlist[0] must be an object with id, reason and expires, got 'CVE-2026-0001'"
+      }
+    },
+    {
+      "case": "allowlist_dict_not_list",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "unnamed_crash_evaluate",
+        "detail": "AttributeError: 'str' object has no attribute 'get'"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp34r98pyo/policy.json: allowlist must be a list of objects, got {'id': 'CVE-2026-0001'}"
+      }
+    },
+    {
+      "case": "allowlist_extra_key",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": true,
+        "violations": 0
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp7p_1lj7a/policy.json: allowlist[0] has unknown keys ['expire']; valid keys are ['expires', 'id', 'reason']"
+      }
+    },
+    {
+      "case": "deny_licenses_string",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 3
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpp4af_29x/policy.json: deny_licenses must be a list of non-empty strings, got 'GPL'"
+      }
+    },
+    {
+      "case": "deny_licenses_empty_string",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp9sd4t6_g/policy.json: deny_licenses must be a list of non-empty strings, got ['']"
+      }
+    },
+    {
+      "case": "deny_licenses_number",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "unnamed_crash_evaluate",
+        "detail": "AttributeError: 'int' object has no attribute 'lower'"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpzfjbacq0/policy.json: deny_licenses must be a list of non-empty strings, got [123]"
+      }
+    },
+    {
+      "case": "deny_categories_string",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpt1ocx7ch/policy.json: deny_license_categories must be a list of non-empty strings, got 'copyleft'"
+      }
+    },
+    {
+      "case": "deny_categories_typo",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": true,
+        "violations": 0
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmposbdyemj/policy.json: deny_license_categories entries must be one of ['permissive', 'weak-copyleft', 'copyleft', 'unknown'], got ['copy-left'] (a typo here would silently deny nothing)"
+      }
+    },
+    {
+      "case": "require_pinned_string_false",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp0kv8fdkg/policy.json: require_pinned must be true or false, got 'false'"
+      }
+    },
+    {
+      "case": "deny_non_registry_string_false",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpizjggkct/policy.json: deny_non_registry must be true or false, got 'false'"
+      }
+    },
+    {
+      "case": "max_risk_string",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "unnamed_crash_load",
+        "detail": "TypeError: '<=' not supported between instances of 'int' and 'str'"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp0cca74w4/policy.json: max_risk_score must be an integer between 0 and 100, got '90'"
+      }
+    },
+    {
+      "case": "max_risk_float",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp5_1qzfql/policy.json: max_risk_score must be an integer between 0 and 100, got 90.5"
+      }
+    },
+    {
+      "case": "max_risk_bool",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 2
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmp0bwceyj_/policy.json: max_risk_score must be an integer between 0 and 100, got True"
+      }
+    },
+    {
+      "case": "max_risk_null",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "unnamed_crash_load",
+        "detail": "TypeError: '<=' not supported between instances of 'int' and 'NoneType'"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpk20j1ci8/policy.json: max_risk_score must be an integer between 0 and 100, got None"
+      }
+    },
+    {
+      "case": "fail_on_unknown",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "accepted",
+        "passed": false,
+        "violations": 1
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpwlnqkfmu/policy.json: fail_on_severity must be one of ['low', 'medium', 'high', 'critical', 'never'], got 'unknown'"
+      }
+    },
+    {
+      "case": "fail_on_capitalised",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "refused_named",
+        "detail": "fail_on_severity must be one of ... or 'never'"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpfycdy2zn/policy.json: fail_on_severity must be one of ['low', 'medium', 'high', 'critical', 'never'], got 'High'"
+      }
+    },
+    {
+      "case": "top_level_list",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "unnamed_crash_load",
+        "detail": "TypeError: __main__.LegacyPolicy() argument after ** must be a mapping, not list"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmptmrpp8xx/policy.json: policy must be a JSON object, got list"
+      }
+    },
+    {
+      "case": "top_level_string",
+      "valid_control": false,
+      "legacy_1_1_0": {
+        "outcome": "refused_named",
+        "detail": "unknown policy keys ['g', 'h', 'i']"
+      },
+      "fixed_1_2_0": {
+        "outcome": "refused_named",
+        "detail": "/tmp/tmpr3ah5hcd/policy.json: policy must be a JSON object, got str"
+      }
+    }
+  ]
+}
