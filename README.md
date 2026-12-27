@@ -108,6 +108,35 @@ by name, valid controls byte-identical outcomes**. Reproduce with
 *PIL rendering of the real benchmark output in `docs/policy-contract.json`
 — labelled as a rendering, not a terminal capture.*
 
+## 1.3.0 — policy-weakening gate (2026-12-27)
+
+`scan` cannot see a *policy* regression. Measured on 1.2.0 before
+fixing: `gate` was an invalid choice, and a weakened policy
+(`fail_on_severity` high → never, risk ceiling 90 → 100, pin check
+dropped, copyleft denial removed, an allowlist exception added)
+flipped the same high-severity copyleft finding from **FAIL to PASS**
+with nothing naming the change. 1.3.0 adds
+`oss-guardian gate --baseline policy.json --candidate policy.json`
+(no scan, no network): it fails by name — exit 1 — when the candidate
+protects less than the baseline in any dimension (severity raised,
+risk ceiling raised, `require_pinned`/`deny_non_registry` dropped,
+a denied license pattern or category removed, an allowlist exception
+added or its expiry extended). Strengthening always passes and is
+listed; `--allow-protective-change` downgrades weakenings to named
+warnings for an operator-approved relaxation; an invalid or missing
+policy is refused by name (exit 2). The composite Action gains a gate
+mode (`baseline-policy` / `candidate-policy` inputs), and CI runs the
+shipped Action on the passing pair and asserts the regressed fixture
+exits 1. Reproduce with `scripts/ci_gate_benchmark.py`; numbers in
+`docs/ci-gate.json`. Residual, declared: this is policy vs policy, not
+a scan; deny-pattern coverage is exact-string, so replacing `GPL`
+with a broader pattern is reported as a removal plus an addition for a
+human to judge. Headline scan numbers unchanged, not re-run.
+
+![Policy-weakening gate](docs/screenshots/06-policy-gate.png)
+*PIL rendering of the real gate output on `examples/ci-gate/` —
+labelled as a rendering, not a terminal capture.*
+
 ## What it does
 
 | Stage | Detail |
@@ -203,7 +232,7 @@ advisories for these old versions — that drift is the point of the tool.
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-35 offline tests (no network; OSV transport is faked): every parser incl.
+37 offline tests (no network; OSV transport is faked): every parser incl.
 edge cases, CVSS vectors against FIRST.org reference scores, alias
 de-duplication, batch pagination + cache, offline cold-cache failure, risk
 scoring, policy gate + allowlist expiry, HTML escaping of untrusted package

@@ -14,6 +14,15 @@ inputs:
   licenses:
     description: "Enrich missing licenses from PyPI/npm registries (true/false)"
     default: "false"
+  baseline-policy:
+    description: "Gate mode: baseline JSON policy file (with candidate-policy, runs the policy-weakening gate instead of a scan)"
+    default: ""
+  candidate-policy:
+    description: "Gate mode: candidate JSON policy file"
+    default: ""
+  allow-protective-change:
+    description: "Gate mode: report weakenings as warnings instead of failing (true/false)"
+    default: "false"
 runs:
   using: "composite"
   steps:
@@ -28,8 +37,17 @@ runs:
         INPUT_POLICY: ${{ inputs.policy }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
         INPUT_LICENSES: ${{ inputs.licenses }}
+        INPUT_BASELINE_POLICY: ${{ inputs.baseline-policy }}
+        INPUT_CANDIDATE_POLICY: ${{ inputs.candidate-policy }}
+        INPUT_ALLOW_PROTECTIVE: ${{ inputs.allow-protective-change }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
+        if [ -n "$INPUT_BASELINE_POLICY" ] || [ -n "$INPUT_CANDIDATE_POLICY" ]; then
+          gate_args=(gate --baseline "$INPUT_BASELINE_POLICY" --candidate "$INPUT_CANDIDATE_POLICY")
+          if [ "$INPUT_ALLOW_PROTECTIVE" = "true" ]; then gate_args+=(--allow-protective-change); fi
+          PYTHONPATH="$ACTION_PATH/src" python3 -m oss_guardian "${gate_args[@]}"
+          exit $?
+        fi
         args=(scan "$INPUT_PATH" --fail-on "$INPUT_FAIL_ON"
               --json oss-guardian-report.json
               --html oss-guardian-report.html

@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.0 — 2026-12-27
+
+Policy-weakening gate. `scan` cannot see a policy regression.
+
+- New `oss-guardian gate --baseline --candidate [--allow-protective-change]
+  [--format text|json]`: fails by name (exit 1) when the candidate policy
+  protects less than the baseline — `fail_on_severity` raised,
+  `max_risk_score` raised, `require_pinned`/`deny_non_registry` dropped,
+  a `deny_licenses` pattern or `deny_license_categories` entry removed,
+  an allowlist exception added or its expiry extended. Strengthening
+  passes and is listed; invalid/missing policies are refused by name
+  (exit 2, this tool's input-error code).
+- Measured on 1.2.0 before fixing: `gate` invalid choice; the weakened
+  policy above flipped the same high-severity copyleft finding from
+  FAIL to PASS silently. After: identical PASS, regressed FAIL with six
+  named violations, strengthened-only PASS, refusals by name
+  (`docs/ci-gate.json`, `scripts/ci_gate_benchmark.py`).
+- Composite Action gate mode (`baseline-policy`/`candidate-policy`
+  inputs, scan unchanged otherwise); CI `policy-gate` job runs the
+  shipped Action on the passing pair and asserts the regressed fixture
+  in `examples/ci-gate/` exits 1. 37 tests (2 new).
+- Residual, declared: policy vs policy, no scan; deny-pattern coverage
+  is exact-string. Headline scan numbers unchanged, not re-run.
+
 ## 1.2.0 — 2026-12-26
 
 Strict policy contract. A coerced policy silently widens or narrows the
