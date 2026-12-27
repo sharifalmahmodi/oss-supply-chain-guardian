@@ -2,7 +2,7 @@
 
 Exit codes (stable, CI-friendly):
   0  policy passed
-  1  policy violations found
+  1  policy violations found (scan) / candidate policy weaker than baseline (gate)
   2  usage / input error (no manifests, unreadable policy, ...)
   3  vulnerability data unavailable (network down, cold offline cache)
 """
@@ -10,6 +10,7 @@ Exit codes (stable, CI-friendly):
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from .osv import DiskCache, OsvClient, OsvError
 from .parsers import collect_packages, discover_manifests
 from .reports import (build_report, render_html, render_json, render_sarif,
                       render_sbom, render_terminal)
+from .gate import compare_policies
 from .risk import Policy, score_finding
 
 
@@ -55,6 +57,17 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--sarif", type=Path, help="write SARIF 2.1.0 report here")
     scan.add_argument("--sbom", type=Path, help="write CycloneDX SBOM here")
     scan.add_argument("--quiet", action="store_true", help="suppress terminal report")
+
+    gate = sub.add_parser(
+        "gate", help="fail if a candidate policy protects less than a "
+                     "baseline policy (no scan, no network)")
+    gate.add_argument("--baseline", type=Path, required=True,
+                      help="baseline JSON policy file")
+    gate.add_argument("--candidate", type=Path, required=True,
+                      help="candidate JSON policy file")
+    gate.add_argument("--allow-protective-change", action="store_true",
+                      help="report weakenings as warnings, exit 0")
+    gate.add_argument("--format", choices=["text", "json"], default="text")
 
     inv = sub.add_parser("inventory", help="list discovered dependencies (no network)")
     inv.add_argument("path", nargs="?", default=".")
@@ -131,6 +144,31 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def cmd_gate(args: argparse.Namespace) -> int:
+    try:
+        baseline = Policy.from_file(args.baseline)
+        candidate = Policy.from_file(args.candidate)
+        result = compare_policies(
+            baseline, candidate,
+            allow_protective_change=args.allow_protective_change)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.format == "json":
+        print(json.dumps(result, indent=2))
+    else:
+        for item in result["strengthenings"]:
+            print(f"strengthened: {item}")
+        for item in result["warnings"]:
+            print(f"warning: {item}")
+        for item in result["violations"]:
+            print(f"violation: {item}")
+        print("POLICY GATE PASS" if result["passed"]
+              else "POLICY GATE FAIL — candidate protects less than "
+                   "baseline")
+    return 0 if result["passed"] else 1
+
+
 def cmd_inventory(args: argparse.Namespace) -> int:
     try:
         packages, manifests, warnings = _load_packages(args.path)
@@ -167,7 +205,8 @@ def cmd_sbom(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    handler = {"scan": cmd_scan, "inventory": cmd_inventory, "sbom": cmd_sbom}[args.command]
+    handler = {"scan": cmd_scan, "gate": cmd_gate,
+               "inventory": cmd_inventory, "sbom": cmd_sbom}[args.command]
     return handler(args)
 
 
