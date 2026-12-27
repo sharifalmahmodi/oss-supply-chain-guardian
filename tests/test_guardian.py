@@ -448,3 +448,64 @@ class TestOrigin(unittest.TestCase):
         props = {p["name"]: p["value"]
                  for p in sbom["components"][0]["properties"]}
         self.assertEqual(props["oss-guardian:origin"], "git")
+
+
+class TestPolicyGate(unittest.TestCase):
+    """1.3.0: a weakened policy must not flip FAIL to PASS silently."""
+
+    def _base(self):
+        return Policy(fail_on_severity="high", max_risk_score=90,
+                      require_pinned=True, deny_non_registry=True,
+                      deny_licenses=["GPL"],
+                      deny_license_categories=["copyleft"],
+                      allowlist=[{"id": "CVE-1", "reason": "tracked",
+                                  "expires": "2027-03-01"}])
+
+    def test_identical_and_strengthened_pass_weakened_fails_by_name(self):
+        from oss_guardian.gate import compare_policies
+        base = self._base()
+        self.assertTrue(compare_policies(base, self._base())["passed"])
+        strong = self._base()
+        strong.fail_on_severity = "medium"
+        strong.max_risk_score = 50
+        strong.allowlist = []
+        result = compare_policies(base, strong)
+        self.assertTrue(result["passed"])
+        self.assertEqual(len(result["strengthenings"]), 3)
+        weak = self._base()
+        weak.fail_on_severity = "never"
+        weak.max_risk_score = 100
+        weak.require_pinned = False
+        weak.deny_licenses = []
+        weak.deny_license_categories = []
+        weak.allowlist = [{"id": "CVE-1", "reason": "tracked",
+                           "expires": "2028-03-01"},
+                          {"id": "CVE-2", "reason": "later",
+                           "expires": "2027-12-31"}]
+        result = compare_policies(base, weak)
+        self.assertFalse(result["passed"])
+        text = " ".join(result["violations"])
+        for needle in ("fail_on_severity", "max_risk_score",
+                       "require_pinned", "deny_licenses",
+                       "deny_license_categories", "expiry extended",
+                       "exception added for CVE-2"):
+            self.assertIn(needle, text)
+        allowed = compare_policies(base, weak,
+                                   allow_protective_change=True)
+        self.assertTrue(allowed["passed"])
+        self.assertEqual(len(allowed["warnings"]),
+                         len(result["violations"]))
+
+    def test_gate_cli_exit_codes(self):
+        root = Path(__file__).resolve().parents[1]
+        base = str(root / "examples" / "ci-gate" / "baseline.json")
+        reg = str(root / "examples" / "ci-gate" / "regressed.json")
+        self.assertEqual(cli.main(["gate", "--baseline", base,
+                                   "--candidate", base]), 0)
+        self.assertEqual(cli.main(["gate", "--baseline", base,
+                                   "--candidate", reg]), 1)
+        self.assertEqual(cli.main(["gate", "--baseline", base,
+                                   "--candidate", reg,
+                                   "--allow-protective-change"]), 0)
+        self.assertEqual(cli.main(["gate", "--baseline", base,
+                                   "--candidate", reg + ".nope"]), 2)
