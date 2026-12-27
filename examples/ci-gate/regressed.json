@@ -1,0 +1,11 @@
+{
+  "fail_on_severity": "never",
+  "max_risk_score": 100,
+  "require_pinned": false,
+  "deny_non_registry": true,
+  "deny_licenses": [],
+  "deny_license_categories": [],
+  "allowlist": [
+    {"id": "CVE-2021-23337", "reason": "fix later", "expires": "2027-12-31"}
+  ]
+}
