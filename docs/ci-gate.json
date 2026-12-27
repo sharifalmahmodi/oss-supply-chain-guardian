@@ -1,0 +1,46 @@
+{
+  "legacy_1.2.0": {
+    "gate_exit": 2,
+    "gate_error": "invalid choice: 'gate'",
+    "baseline_evaluate": "FAIL (high CVE + copyleft denied)",
+    "weakened_evaluate": "PASS (same finding, silent)"
+  },
+  "fixed_1.3.0": {
+    "identical": {
+      "exit": 0,
+      "output": "POLICY GATE PASS"
+    },
+    "regressed": {
+      "exit": 1,
+      "output": "violation: fail_on_severity weakened: high -> never (fewer severities fail CI)\nviolation: max_risk_score weakened: 90 -> 100 (higher risk now passes)\nviolation: require_pinned weakened: true -> false (check dropped)\nviolation: deny_licenses weakened: 'gpl' no longer denied\nviolation: deny_license_categories weakened: 'copyleft' no longer denied\nviolation: allowlist weakened: exception added for CVE-2021-23337 (expires 2027-12-31)\nPOLICY GATE FAIL \u2014 candidate protects less than baseline"
+    },
+    "regressed_allowed": {
+      "exit": 0,
+      "output": "warning: protective change allowed by operator: fail_on_severity weakened: high -> never (fewer severities fail CI)\nwarning: protective change allowed by operator: max_risk_score weakened: 90 -> 100 (higher risk now passes)\nwarning: protective change allowed by operator: require_pinned weakened: true -> false (check dropped)\nwarning: protective change allowed by operator: deny_licenses weakened: 'gpl' no longer denied\nwarning: protective change allowed by operator: deny_license_categories weakened: 'copyleft' no longer denied\nwarning: protective change allowed by operator: allowlist weakened: exception added for CVE-2021-23337 (expires 2027-12-31)\nPOLICY GATE PASS"
+    },
+    "missing_file": {
+      "exit": 2,
+      "output": "error: examples/ci-gate/nope.json: cannot read policy ([Errno 2] No such file or directory: 'examples/ci-gate/nope.json')"
+    },
+    "unknown_key": {
+      "exit": 2,
+      "output": "error: /tmp/tmphhl2braq/unknown.json: unknown policy keys ['fail_on']; valid keys are ['allowlist', 'deny_license_categories', 'deny_licenses', 'deny_non_registry', 'fail_on_severity', 'max_risk_score', 'require_pinned']"
+    },
+    "bad_severity": {
+      "exit": 2,
+      "output": "error: /tmp/tmphhl2braq/sev.json: fail_on_severity must be one of ['low', 'medium', 'high', 'critical', 'never'], got 'unknown'"
+    },
+    "allowlist_no_expiry": {
+      "exit": 2,
+      "output": "error: /tmp/tmphhl2braq/allow.json: allowlist[0].expires is required and must be a non-empty string, got None"
+    },
+    "strengthened_only": {
+      "exit": 0,
+      "output": "strengthened: fail_on_severity strengthened: high -> medium\nstrengthened: max_risk_score strengthened: 90 -> 50\nPOLICY GATE PASS"
+    },
+    "allowlist_added": {
+      "exit": 1,
+      "output": "violation: allowlist weakened: exception added for CVE-2021-23337 (expires 2028-01-01)\nPOLICY GATE FAIL \u2014 candidate protects less than baseline"
+    }
+  }
+}
